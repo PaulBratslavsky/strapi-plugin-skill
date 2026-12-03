@@ -71,7 +71,7 @@ describe('custom fields are handed to strapi-custom-field', () => {
     const s = step('Step 4', 'Step 5');
     assert.match(s, /strapi-custom-field/);
     assert.match(s, /Do not write custom field code from this skill/);
-    assert.match(s, /npx skills add https:\/\/github\.com\/strapi\/skills\/tree\/main\/skills\/in-progress\/strapi-custom-field/);
+    assert.match(s, /npx skills add strapi\/skills --skill strapi-custom-field/);
   });
 
   test('no reference example registers a custom field itself', () => {

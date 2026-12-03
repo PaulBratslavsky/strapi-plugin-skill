@@ -213,7 +213,7 @@ When the plugin needs a custom field:
    tell the user to install it and stop this part:
 
    ```bash
-   npx skills add https://github.com/strapi/skills/tree/main/skills/in-progress/strapi-custom-field
+   npx skills add strapi/skills --skill strapi-custom-field
    ```
 
 2. Follow that skill to add the field **to this plugin**, not to a new one: run
