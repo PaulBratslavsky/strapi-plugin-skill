@@ -20,7 +20,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TEST="$(cd "$HERE/.." && pwd)"
-VERSION="${STRAPI_VERSION:-5.64.0}"
+VERSION="${STRAPI_VERSION:-5.67.0}"
 APP_CACHE="$TEST/.app"
 WORK="$TEST/.work/integration"
 APP="$WORK/app"
@@ -122,6 +122,17 @@ curl -s -o /dev/null -X POST "$B/admin/register" -H "$J" \
 ET=$(curl -s -X POST "$B/admin/login" -H "$J" -d "{\"email\":\"editor@example.test\",\"password\":\"$PW\"}" | json 'j.data.token')
 [ "$(code "$B/bookmarks/links" -H "Authorization: Bearer $ET")" = "403" ] || fail "an Editor without the plugin permission was not refused with 403"
 ok "Editor role without the permission: 403"
+
+curl -s "$B/bookmarks/settings" -H "$A" | grep -q '"pageSize":20' || fail "GET /bookmarks/settings did not return the defaults"
+[ "$(code -X PUT "$B/bookmarks/settings" -H "$A" -H "$J" -d '{"pageSize":50,"openInNewTab":false,"extra":"x"}')" = "200" ] \
+  || fail "the super admin could not save the settings"
+saved=$(curl -s "$B/bookmarks/settings" -H "$A")
+echo "$saved" | grep -q '"pageSize":50' || fail "GET /bookmarks/settings does not return the saved value"
+echo "$saved" | grep -q '"extra"' && fail "the settings service saved an unknown key"
+[ "$(code -X PUT "$B/bookmarks/settings" -H "$A" -H "$J" -d '{"pageSize":0,"openInNewTab":true}')" = "400" ] \
+  || fail "an invalid pageSize was not refused with 400"
+[ "$(code "$B/bookmarks/settings" -H "Authorization: Bearer $ET")" = "403" ] || fail "an Editor without the settings permission could read the settings"
+ok "settings: defaults, save 200, unknown keys dropped, invalid 400, Editor 403"
 
 AK=$(curl -s -X POST "$B/admin/api-tokens" -H "$A" -H "$J" -d '{"name":"integration","type":"full-access","lifespan":null}' | json 'j.data.accessKey')
 curl -s "$B/api/bookmarks/links" -H "Authorization: Bearer $AK" | grep -q '"Strapi docs"' || fail "the Content API did not return the link to an API token"

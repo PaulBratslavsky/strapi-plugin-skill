@@ -49,7 +49,7 @@ Ask for what you don't already know. Keep it to one message.
 | Configuration | Options users set in `config/plugins`, with defaults and validation | `references/server.md` → Configuration |
 | Admin permissions | RBAC actions that roles can be granted, checked on routes and pages | `references/server.md` → Permissions, `references/admin.md` → Permissions |
 | Admin page | A page reached from the main navigation | `references/admin.md` → Admin page |
-| Settings page | A page under Settings | `references/admin.md` → Settings page |
+| Settings page | A page under Settings that saves values admins change at runtime | `references/admin.md` → Settings page, `references/server.md` → Plugin store |
 | Custom field | A new field type in the Content-Type Builder | Step 4 (handed to the strapi-custom-field skill) |
 
 5. **The Strapi app path**, if the plugin should be wired into an app.
@@ -182,6 +182,12 @@ the reference file first, then write the code. The rules that matter most:
   Read config inside service methods with
   `strapi.plugin('<plugin-id>').config('<key>')`. Secrets come from environment
   variables, never from literal values in the config.
+- **Plugin store:** settings that admins change at runtime are saved with
+  `strapi.store({ type: 'plugin', name: '<plugin-id>' })` in a service, behind
+  `GET` and `PUT /settings` admin routes with a permission of their own. The
+  service merges the saved value with defaults, checks the input and saves only
+  the keys it knows. Values that change only between deployments belong in the
+  configuration instead.
 - **Permissions:** register actions in `bootstrap()` with
   `strapi.admin.services.permission.actionProvider.registerMany()`, and protect
   every admin route that reads or changes data with the `admin::hasPermissions`
@@ -198,7 +204,11 @@ the reference file first, then write the code. The rules that matter most:
   it with `formatMessage({ id: getTranslation('<key>') })`. The SDK's
   `registerTrads` prefixes the keys with the plugin ID.
 - **Settings:** use `app.addSettingsLink()`. `createSettingSection` and
-  `addSettingsLinks` are deprecated.
+  `addSettingsLinks` are deprecated. A settings page needs its server part
+  (Plugin store) and is wrapped in `<Page.Protect>` with the settings
+  permission.
+- **Entry file:** `admin/src/index.ts` keeps the SDK's `registerPlugin` and
+  `registerTrads`. Add links next to them; do not rewrite the file.
 
 ## Step 4: Custom fields go to the strapi-custom-field skill
 
@@ -275,7 +285,8 @@ agrees) and check:
 - the app starts without errors;
 - each new route is listed by `<pm> run strapi routes:list`;
 - each new content-type is listed by `<pm> run strapi content-types:list`;
-- each admin page opens from its menu link and loads its data. An admin page
+- each admin page opens from its menu link and loads its data, and a settings
+  page saves and shows the saved values after a reload. An admin page
   needs an admin route for every call it makes: a page calling
   `GET /<plugin-id>/links` needs a `GET /links` route in the `admin` router.
 

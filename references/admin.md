@@ -26,6 +26,83 @@ The SDK also generates `pluginId.ts` (`PLUGIN_ID`), `utils/getTranslation.ts`,
 `components/PluginIcon.tsx`, `components/Initializer.tsx`, and
 `pages/App.tsx` with `pages/HomePage.tsx`. Reuse them.
 
+Below is the SDK's `index.ts` with two changes: the menu link is hidden from
+users without the plugin's permission, and the plugin gets a settings section
+of its own. `registerPlugin` and `registerTrads` are as the SDK wrote them.
+
+`admin/src/index.ts`:
+
+```typescript
+import { getTranslation } from './utils/getTranslation';
+import { PLUGIN_ID } from './pluginId';
+import { Initializer } from './components/Initializer';
+import { PluginIcon } from './components/PluginIcon';
+import { PERMISSIONS } from './permissions';
+
+import type { StrapiApp } from '@strapi/strapi/admin';
+
+const plugin: StrapiApp['appPlugins'][string] = {
+  register(app) {
+    app.addMenuLink({
+      to: `plugins/${PLUGIN_ID}`,
+      icon: PluginIcon,
+      intlLabel: {
+        id: `${PLUGIN_ID}.plugin.name`,
+        defaultMessage: 'Bookmarks',
+      },
+      Component: () => import('./pages/App'),
+      permissions: PERMISSIONS.manage,
+    });
+
+    app.addSettingsLink(
+      {
+        id: PLUGIN_ID,
+        intlLabel: { id: `${PLUGIN_ID}.settings.section`, defaultMessage: 'Bookmarks' },
+      },
+      [
+        {
+          id: 'general',
+          to: `${PLUGIN_ID}/general`, // relative to /settings, no "settings/" prefix
+          intlLabel: { id: `${PLUGIN_ID}.settings.general`, defaultMessage: 'General' },
+          Component: () => import('./pages/Settings'),
+          permissions: PERMISSIONS.settings,
+        },
+      ],
+    );
+
+    app.registerPlugin({
+      id: PLUGIN_ID,
+      initializer: Initializer,
+      isReady: false,
+      name: PLUGIN_ID,
+    });
+  },
+
+  registerTrads({ locales }) {
+    return Promise.all(
+      locales.map(async (locale) => {
+        try {
+          const { default: data } = (await import(`./translations/${locale}.json`)) as {
+            default: Record<string, string>;
+          };
+
+          const newData: Record<string, string> = {};
+          for (const key of Object.keys(data)) {
+            newData[getTranslation(key)] = data[key];
+          }
+
+          return { data: newData, locale };
+        } catch {
+          return { data: {}, locale };
+        }
+      })
+    );
+  },
+};
+
+export default plugin;
+```
+
 ## Calling the plugin's API
 
 Use the admin fetch client from `@strapi/strapi/admin`. It adds the logged-in
@@ -127,25 +204,130 @@ Rules:
 Use `addSettingsLink`. The deprecated `createSettingSection` and
 `addSettingsLinks` still work but new code must not use them.
 
-A new section of its own, in `register`:
+A settings page has an admin part and a server part:
 
-```typescript
-app.addSettingsLink(
-  {
-    id: PLUGIN_ID,
-    intlLabel: { id: `${PLUGIN_ID}.settings.section`, defaultMessage: 'Bookmarks' },
-  },
-  [
-    {
-      id: 'general',
-      to: `${PLUGIN_ID}/general`, // relative to /settings, no "settings/" prefix
-      intlLabel: { id: `${PLUGIN_ID}.settings.general`, defaultMessage: 'General' },
-      Component: () => import('./pages/Settings'),
-      permissions: [],
-    },
-  ],
+1. A link to the page, in a new section of the plugin's own. It is added in
+   `register` (see the Entry file above), and the page opens at
+   `/admin/settings/<plugin-id>/general`.
+2. The page, below. It loads the saved settings, lets the user change them and
+   saves them.
+3. The server part: a plugin store service, a controller, `GET` and
+   `PUT /settings` admin routes and a `settings.manage` permission
+   (`references/server.md` → Plugin store).
+
+`admin/src/pages/Settings.tsx`:
+
+```tsx
+import { useEffect, useState, type ChangeEvent } from 'react';
+import { Box, Button, Field, Flex, NumberInput, Toggle } from '@strapi/design-system';
+import { Layouts, Page, useFetchClient, useNotification } from '@strapi/strapi/admin';
+import { useIntl } from 'react-intl';
+
+import { PERMISSIONS } from '../permissions';
+import { PLUGIN_ID } from '../pluginId';
+import { getTranslation } from '../utils/getTranslation';
+
+type Settings = { pageSize: number; openInNewTab: boolean };
+
+const SettingsForm = () => {
+  const { formatMessage } = useIntl();
+  const { get, put } = useFetchClient();
+  const { toggleNotification } = useNotification();
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [error, setError] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    get<Settings>(`/${PLUGIN_ID}/settings`)
+      .then(({ data }) => setSettings(data))
+      .catch(() => setError(true));
+  }, [get]);
+
+  if (error) return <Page.Error />;
+  if (!settings) return <Page.Loading />;
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const { data } = await put<Settings>(`/${PLUGIN_ID}/settings`, settings);
+      setSettings(data);
+      toggleNotification({
+        type: 'success',
+        message: formatMessage({ id: getTranslation('settings.saved'), defaultMessage: 'Settings saved' }),
+      });
+    } catch {
+      toggleNotification({
+        type: 'danger',
+        message: formatMessage({ id: getTranslation('settings.error'), defaultMessage: 'Settings could not be saved' }),
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Page.Main>
+      <Layouts.Header
+        title={formatMessage({ id: getTranslation('settings.general'), defaultMessage: 'General' })}
+        primaryAction={
+          <Button onClick={save} loading={saving}>
+            {formatMessage({ id: getTranslation('settings.save'), defaultMessage: 'Save' })}
+          </Button>
+        }
+      />
+      <Layouts.Content>
+        <Box background="neutral0" padding={6} shadow="filterShadow" hasRadius>
+          <Flex direction="column" alignItems="stretch" gap={4}>
+            <Field.Root name="pageSize">
+              <Field.Label>
+                {formatMessage({ id: getTranslation('settings.pageSize'), defaultMessage: 'Links per page' })}
+              </Field.Label>
+              <NumberInput
+                value={settings.pageSize}
+                onValueChange={(value: number | undefined) => setSettings({ ...settings, pageSize: value ?? 1 })}
+              />
+            </Field.Root>
+            <Field.Root name="openInNewTab">
+              <Field.Label>
+                {formatMessage({ id: getTranslation('settings.openInNewTab'), defaultMessage: 'Open links in a new tab' })}
+              </Field.Label>
+              <Toggle
+                checked={settings.openInNewTab}
+                onLabel="On"
+                offLabel="Off"
+                onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                  setSettings({ ...settings, openInNewTab: event.target.checked })
+                }
+              />
+            </Field.Root>
+          </Flex>
+        </Box>
+      </Layouts.Content>
+    </Page.Main>
+  );
+};
+
+const SettingsPage = () => (
+  <Page.Protect permissions={PERMISSIONS.settings}>
+    <SettingsForm />
+  </Page.Protect>
 );
+
+export default SettingsPage;
 ```
+
+Rules:
+
+- The page module must have a **default** export, like every page a link's
+  `Component` imports.
+- Type the parameters of Design System callbacks (`onValueChange`, `onChange`)
+  yourself. The SDK's `admin/custom.d.ts` declares `@strapi/design-system` as an
+  untyped module, so TypeScript cannot infer them and `test:ts:front` fails
+  with "implicitly has an 'any' type".
+- Wrap the page in `<Page.Protect>` with the same permission as the link and
+  the routes. The link's `permissions` only hides the link.
+- The server checks the input again. The form's checks are for the user's
+  convenience, not for safety.
 
 A link in a section Strapi already has (for example `global`), in `bootstrap`:
 
@@ -177,6 +359,7 @@ The server side (registering the action and checking it on routes) is in
 ```typescript
 export const PERMISSIONS = {
   manage: [{ action: 'plugin::bookmarks.links.manage', subject: null }],
+  settings: [{ action: 'plugin::bookmarks.settings.manage', subject: null }],
 };
 ```
 
@@ -209,12 +392,21 @@ const { allowedActions: { canManage } } = useRBAC(PERMISSIONS);
 
 ## Translations
 
-Put every label in `admin/src/translations/en.json` without the plugin prefix:
+Put every label in `admin/src/translations/en.json` without the plugin prefix.
+The SDK creates the file empty (`{}`).
+
+`admin/src/translations/en.json`:
 
 ```json
 {
   "plugin.name": "Bookmarks",
-  "settings.general": "General"
+  "settings.section": "Bookmarks",
+  "settings.general": "General",
+  "settings.save": "Save",
+  "settings.saved": "Settings saved",
+  "settings.error": "Settings could not be saved",
+  "settings.pageSize": "Links per page",
+  "settings.openInNewTab": "Open links in a new tab"
 }
 ```
 
