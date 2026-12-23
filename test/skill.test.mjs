@@ -132,11 +132,17 @@ describe('reference examples follow Strapi 5 practice', () => {
     assert.match(body, /contentAPI\.sanitize\.output/);
   });
 
-  test('every route handler exists in the controller', () => {
-    const controller = FILES['server/src/controllers/link.ts'];
+  test('every route handler exists in its controller, and every controller and service is exported', () => {
     const routes = FILES['server/src/routes/admin/index.ts'] + FILES['server/src/routes/content-api/index.ts'];
-    for (const [, action] of routes.matchAll(/handler: 'link\.(\w+)'/g)) {
-      assert.match(controller, new RegExp(`async ${action}\\(ctx\\)`), `route handler link.${action} has no controller action`);
+    for (const [, name, action] of routes.matchAll(/handler: '(\w+)\.(\w+)'/g)) {
+      const controller = FILES[`server/src/controllers/${name}.ts`];
+      assert.ok(controller, `route handler ${name}.${action} has no server/src/controllers/${name}.ts example`);
+      assert.match(controller, new RegExp(`async ${action}\\(ctx\\)`), `route handler ${name}.${action} has no controller action`);
+      assert.match(FILES['server/src/controllers/index.ts'], new RegExp(`export default \\{[^}]*\\b${name}\\b`), `controllers/index.ts does not export ${name}`);
+    }
+    for (const path of Object.keys(FILES).filter((p) => /^server\/src\/services\/(?!index)\w+\.ts$/.test(p))) {
+      const name = path.match(/services\/(\w+)\.ts$/)[1];
+      assert.match(FILES['server/src/services/index.ts'], new RegExp(`export default \\{[^}]*\\b${name}\\b`), `services/index.ts does not export ${name}`);
     }
   });
 
@@ -173,6 +179,62 @@ describe('reference examples follow Strapi 5 practice', () => {
     const cfg = FILES['server/src/config/index.ts'];
     assert.match(cfg, /default: \(\{ env \}\)/);
     assert.match(cfg, /validator\(/);
+  });
+});
+
+describe('settings page and plugin store', () => {
+  test('the plugin store is used only in services, with the plugin type and name', () => {
+    for (const [path, body] of CODE) {
+      if (!/strapi\.store\(/.test(body)) continue;
+      assert.ok(path.startsWith('server/src/services/'), `${path} uses the plugin store outside a service`);
+      assert.match(body, /strapi\.store\(\{ type: 'plugin', name: 'bookmarks' \}\)/);
+    }
+    assert.ok(FILES['server/src/services/settings.ts'], 'no settings service example');
+  });
+
+  test('the settings service checks the input and saves only known keys', () => {
+    const service = FILES['server/src/services/settings.ts'];
+    assert.match(service, /validate\(input: unknown\)/);
+    assert.match(service, /const value: Settings = \{/, 'set() must build the saved value from known keys');
+    assert.match(FILES['server/src/controllers/settings.ts'], /ctx\.badRequest\(error\)/);
+  });
+
+  test('every link Component in admin/src/index.ts points to a page example with a default export', () => {
+    const index = FILES['admin/src/index.ts'];
+    assert.ok(index, 'no admin/src/index.ts example');
+    for (const [, page] of index.matchAll(/import\('\.\/(pages\/\w+)'\)/g)) {
+      if (page === 'pages/App') continue; // the SDK's own page
+      const file = FILES[`admin/src/${page}.tsx`];
+      assert.ok(file, `index.ts links to ${page}, which admin.md never writes`);
+      assert.match(file, /^export default \w+;$/m, `${page}.tsx has no default export`);
+    }
+  });
+
+  test('links and pages use permissions the server registers', () => {
+    const registered = [...(FILES['server/src/bootstrap.ts'] ?? '').matchAll(/uid: '([^']+)',\s*\n\s*pluginName: '([^']+)'/g)]
+      .map((m) => `plugin::${m[2]}.${m[1]}`);
+    const declared = [...FILES['admin/src/permissions.ts'].matchAll(/action: '([^']+)'/g)].map((m) => m[1]);
+    for (const action of declared) assert.ok(registered.includes(action), `permissions.ts uses ${action}, which bootstrap.ts never registers`);
+    assert.match(FILES['admin/src/index.ts'], /permissions: PERMISSIONS\.manage/);
+    assert.match(FILES['admin/src/index.ts'], /permissions: PERMISSIONS\.settings/);
+    assert.match(FILES['admin/src/pages/Settings.tsx'], /<Page\.Protect permissions=\{PERMISSIONS\.settings\}>/);
+  });
+
+  test('admin/src/index.ts keeps the SDK registerPlugin and registerTrads', () => {
+    const index = FILES['admin/src/index.ts'];
+    assert.match(index, /app\.registerPlugin\(\{/);
+    assert.match(index, /registerTrads\(\{ locales \}\)/);
+    assert.match(index, /export default plugin;/);
+  });
+
+  test('every translation id used in the admin examples is in en.json', () => {
+    const en = JSON.parse(FILES['admin/src/translations/en.json']);
+    const ids = new Set();
+    for (const [path, body] of CODE.filter(([p]) => p.startsWith('admin/'))) {
+      for (const m of body.matchAll(/getTranslation\('([^']+)'\)/g)) ids.add(m[1]);
+      for (const m of body.matchAll(/id: `\$\{PLUGIN_ID\}\.([^`]+)`/g)) ids.add(m[1]);
+    }
+    for (const id of ids) assert.ok(id in en, `translation id ${id} is missing from en.json`);
   });
 });
 

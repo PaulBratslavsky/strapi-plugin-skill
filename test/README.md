@@ -12,7 +12,8 @@ These run in about a second with no dependencies. They check:
 
 - that the rules in `SKILL.md` are still there (the Step 1b gate, single-quoted paths, the `--noEmit` fix, the custom field hand-off, the security checklist);
 - that the reference examples follow Strapi 5 practice (no Entity Service, database calls only in services, no `auth: false`, string handlers, sanitized Content API output);
-- that the two reference files agree with each other. Every admin route checks a permission that `bootstrap.ts` registers, every route handler exists in the controller, and every call the admin page makes has a matching admin route.
+- that the two reference files agree with each other. Every admin route checks a permission that `bootstrap.ts` registers, every route handler exists in the controller, and every call the admin page makes has a matching admin route;
+- that the settings page and its server part agree: every link's page exists with a default export, links and pages use registered permissions, the plugin store is used only in services, and every translation id is in `en.json`.
 
 ## Integration
 
@@ -22,7 +23,7 @@ cd test && ./integration/run.sh
 
 This takes a few minutes and needs no AI. It follows the skill's steps by script in a real Strapi app:
 
-1. Scaffold a Strapi app (cached in `test/.app`, rebuilt when `STRAPI_VERSION` changes; the default is 5.64.0).
+1. Scaffold a Strapi app (cached in `test/.app`, rebuilt when `STRAPI_VERSION` changes; the default is 5.67.0).
 2. Run the Plugin SDK as Step 2 says, and apply the `--noEmit` fix.
 3. Write every example from `references/` into the plugin.
 4. Typecheck, build and verify the plugin.
@@ -30,7 +31,8 @@ This takes a few minutes and needs no AI. It follows the skill's steps by script
    - as an anonymous caller (Content API 403, admin 401);
    - as a super admin (create 201, invalid body 400, list);
    - as an Editor without the plugin permission (403);
-   - with an API token (Content API returns data, `fields` is applied).
+   - with an API token (Content API returns data, `fields` is applied);
+   - on the settings routes (defaults, save, unknown keys dropped, invalid input 400, Editor 403).
 
 It requires Node 20+, npm, rsync, curl and network access.
 

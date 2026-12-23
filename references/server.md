@@ -13,6 +13,7 @@ pages it links to.
 - Controllers
 - Routes
 - Configuration
+- Plugin store
 - Permissions
 - Lifecycle
 
@@ -131,9 +132,13 @@ export default link;
 
 ```typescript
 import link from './link';
+import settings from './settings';
 
-export default { link };
+export default { link, settings };
 ```
+
+(`settings` is the plugin store service from the Plugin store section. Leave it
+out if the plugin has no settings page.)
 
 Document Service facts that agents often get wrong:
 
@@ -212,8 +217,9 @@ export default link;
 
 ```typescript
 import link from './link';
+import settings from './settings';
 
-export default { link };
+export default { link, settings };
 ```
 
 Rules:
@@ -274,6 +280,32 @@ export default () => ({
           {
             name: 'admin::hasPermissions',
             config: { actions: ['plugin::bookmarks.links.manage'] },
+          },
+        ],
+      },
+    },
+    {
+      method: 'GET',
+      path: '/settings',
+      handler: 'settings.get',
+      config: {
+        policies: [
+          {
+            name: 'admin::hasPermissions',
+            config: { actions: ['plugin::bookmarks.settings.manage'] },
+          },
+        ],
+      },
+    },
+    {
+      method: 'PUT',
+      path: '/settings',
+      handler: 'settings.update',
+      config: {
+        policies: [
+          {
+            name: 'admin::hasPermissions',
+            config: { actions: ['plugin::bookmarks.settings.manage'] },
           },
         ],
       },
@@ -349,6 +381,107 @@ Rules:
 - Validator messages name the plugin and the option, so the person starting the
   app knows what to fix.
 
+## Plugin store
+
+Configuration (above) is set in code and changes only when the app is
+redeployed. Settings that an admin changes on a settings page at runtime go in
+the plugin store instead: a key-value store in the database, reached with
+`strapi.store({ type: 'plugin', name: '<plugin-id>' })`. Its `get({ key })`
+returns the saved value, or `null` when nothing is saved yet, and
+`set({ key, value })` saves any JSON value. Docs:
+https://docs.strapi.io/cms/configurations/database#configuration-in-database
+
+A settings page needs four server parts: a service that reads, checks and saves
+the settings, a controller, two admin routes (`GET` and `PUT /settings`), and a
+permission for both routes.
+
+`server/src/services/settings.ts`:
+
+```typescript
+import type { Core } from '@strapi/strapi';
+
+export type Settings = { pageSize: number; openInNewTab: boolean };
+
+const DEFAULTS: Settings = { pageSize: 20, openInNewTab: true };
+
+const settings = ({ strapi }: { strapi: Core.Strapi }) => {
+  const store = () => strapi.store({ type: 'plugin', name: 'bookmarks' });
+
+  return {
+    async get(): Promise<Settings> {
+      const saved = (await store().get({ key: 'settings' })) as Partial<Settings> | null;
+      return { ...DEFAULTS, ...saved };
+    },
+
+    // Returns what is wrong with the input, or null when it is valid.
+    validate(input: unknown): string | null {
+      const value = (input ?? {}) as Record<string, unknown>;
+      if (!Number.isInteger(value.pageSize) || (value.pageSize as number) < 1 || (value.pageSize as number) > 100) {
+        return 'pageSize must be a whole number from 1 to 100';
+      }
+      if (typeof value.openInNewTab !== 'boolean') {
+        return 'openInNewTab must be true or false';
+      }
+      return null;
+    },
+
+    async set(input: Settings): Promise<Settings> {
+      // Save only the known keys, so a request cannot store anything else.
+      const value: Settings = { pageSize: input.pageSize, openInNewTab: input.openInNewTab };
+      await store().set({ key: 'settings', value });
+      return value;
+    },
+  };
+};
+
+export default settings;
+```
+
+`server/src/controllers/settings.ts`:
+
+```typescript
+import type { Core } from '@strapi/strapi';
+
+import type { Settings } from '../services/settings';
+
+type SettingsService = {
+  get(): Promise<Settings>;
+  validate(input: unknown): string | null;
+  set(input: Settings): Promise<Settings>;
+};
+
+const settings = ({ strapi }: { strapi: Core.Strapi }) => {
+  const service = () => strapi.plugin('bookmarks').service('settings') as SettingsService;
+
+  return {
+    async get(ctx) {
+      ctx.body = await service().get();
+    },
+
+    async update(ctx) {
+      const error = service().validate(ctx.request.body);
+      if (error) {
+        return ctx.badRequest(error);
+      }
+      ctx.body = await service().set(ctx.request.body as Settings);
+    },
+  };
+};
+
+export default settings;
+```
+
+Rules:
+
+- Return the defaults merged with the saved value, so the page works before
+  anyone saves and keeps working when a later version adds a setting.
+- Check the input in the service and save only the keys the plugin knows.
+- Protect both routes with a permission of their own (`settings.manage` here),
+  so a role can use the plugin without being able to change its settings.
+- Never put secrets in the plugin store: anyone with the permission can read
+  them back through the `GET` route. Secrets come from environment variables
+  through the plugin configuration.
+
 ## Permissions
 
 A permission has three parts. A permission that is registered but not checked
@@ -367,6 +500,12 @@ const bootstrap = async ({ strapi }: { strapi: Core.Strapi }) => {
       section: 'plugins',
       displayName: 'Manage links',
       uid: 'links.manage',
+      pluginName: 'bookmarks',
+    },
+    {
+      section: 'plugins',
+      displayName: 'Manage settings',
+      uid: 'settings.manage',
       pluginName: 'bookmarks',
     },
   ]);

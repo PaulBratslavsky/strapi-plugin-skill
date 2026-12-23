@@ -14,7 +14,7 @@ An agent skill that builds Strapi 5 plugins the way the Strapi documentation rec
    - admin and Content API routes;
    - plugin configuration with defaults and validation;
    - admin permissions, checked on routes and pages;
-   - admin pages and settings links.
+   - admin pages, and settings pages that save values in the plugin store.
 5. Hands custom fields to the [strapi-custom-field](https://github.com/strapi/skills/tree/main/skills/cms/strapi-custom-field) skill.
 6. Registers the plugin in your app, typechecks, builds and verifies it.
 7. Runs a security checklist and summarizes the routes, content-types and next steps.
