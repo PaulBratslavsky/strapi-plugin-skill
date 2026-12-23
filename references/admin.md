@@ -284,6 +284,7 @@ const SettingsForm = () => {
               </Field.Label>
               <NumberInput
                 value={settings.pageSize}
+                disabled={saving}
                 onValueChange={(value: number | undefined) => setSettings({ ...settings, pageSize: value ?? 1 })}
               />
             </Field.Root>
@@ -293,8 +294,9 @@ const SettingsForm = () => {
               </Field.Label>
               <Toggle
                 checked={settings.openInNewTab}
-                onLabel="On"
-                offLabel="Off"
+                disabled={saving}
+                onLabel={formatMessage({ id: getTranslation('settings.on'), defaultMessage: 'On' })}
+                offLabel={formatMessage({ id: getTranslation('settings.off'), defaultMessage: 'Off' })}
                 onChange={(event: ChangeEvent<HTMLInputElement>) =>
                   setSettings({ ...settings, openInNewTab: event.target.checked })
                 }
@@ -324,21 +326,29 @@ Rules:
   yourself. The SDK's `admin/custom.d.ts` declares `@strapi/design-system` as an
   untyped module, so TypeScript cannot infer them and `test:ts:front` fails
   with "implicitly has an 'any' type".
+- Disable the inputs while a save is in progress. The save's reply replaces
+  the form's values, so an edit made during the save would be lost.
 - Wrap the page in `<Page.Protect>` with the same permission as the link and
   the routes. The link's `permissions` only hides the link.
 - The server checks the input again. The form's checks are for the user's
   convenience, not for safety.
 
-A link in a section Strapi already has (for example `global`), in `bootstrap`:
+A link in a section Strapi already has (for example `global`), in `bootstrap`.
+It uses the same permission as the page, so a role without that permission
+does not see the link:
 
 ```typescript
+import { PERMISSIONS } from './permissions';
+import { PLUGIN_ID } from './pluginId';
+
+// inside the plugin object in admin/src/index.ts
 bootstrap(app) {
   app.addSettingsLink('global', {
     id: PLUGIN_ID,
     to: PLUGIN_ID,
     intlLabel: { id: `${PLUGIN_ID}.settings.link`, defaultMessage: 'Bookmarks' },
     Component: () => import('./pages/Settings'),
-    permissions: [],
+    permissions: PERMISSIONS.settings,
   });
 },
 ```
@@ -406,7 +416,10 @@ The SDK creates the file empty (`{}`).
   "settings.saved": "Settings saved",
   "settings.error": "Settings could not be saved",
   "settings.pageSize": "Links per page",
-  "settings.openInNewTab": "Open links in a new tab"
+  "settings.openInNewTab": "Open links in a new tab",
+  "settings.on": "On",
+  "settings.off": "Off",
+  "settings.link": "Bookmarks"
 }
 ```
 
